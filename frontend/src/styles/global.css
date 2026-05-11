@@ -142,3 +142,8 @@ body {
   background: #f8fafc;
   white-space: pre-wrap;
 }
+
+.form-row {
+  width: 100%;
+  align-items: flex-start;
+}

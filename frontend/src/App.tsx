@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import DashboardPage from './pages/dashboard/DashboardPage';
+import CaseListPage from './pages/cases/CaseListPage';
 import EnvironmentPage from './pages/environments/EnvironmentPage';
 import EndpointDetailPage from './pages/endpoints/EndpointDetailPage';
 import EndpointListPage from './pages/endpoints/EndpointListPage';
@@ -24,7 +25,7 @@ export default function App() {
           <Route path="/projects/:projectId/imports" element={<ImportPage />} />
           <Route path="/projects/:projectId/endpoints" element={<EndpointListPage />} />
           <Route path="/projects/:projectId/endpoints/:apiId" element={<EndpointDetailPage />} />
-          <Route path="/projects/:projectId/cases" element={<DashboardPage />} />
+          <Route path="/projects/:projectId/cases" element={<CaseListPage />} />
           <Route path="/projects/:projectId/runs" element={<DashboardPage />} />
           <Route path="/projects/:projectId/reports" element={<DashboardPage />} />
         </Route>

@@ -3,6 +3,7 @@ import { Card, Descriptions, Space, Tabs, Typography } from 'antd';
 import { useParams } from 'react-router-dom';
 import { getEndpoint } from '../../api/endpoints';
 import MethodTag from '../../components/MethodTag';
+import EndpointCasesTab from './components/EndpointCasesTab';
 
 export default function EndpointDetailPage() {
   const apiId = Number(useParams().apiId);
@@ -45,7 +46,7 @@ export default function EndpointDetailPage() {
                 </Space>
               ),
             },
-            { key: 'cases', label: '测试用例', children: <Typography.Text type="secondary">用例管理将在下一步实现。</Typography.Text> },
+            { key: 'cases', label: '测试用例', children: data ? <EndpointCasesTab apiId={data.id} /> : null },
             { key: 'records', label: '执行记录', children: <Typography.Text type="secondary">执行记录将在执行模块实现。</Typography.Text> },
           ]}
         />
