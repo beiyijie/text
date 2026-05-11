@@ -1,0 +1,14 @@
+.superpowers/
+target/
+node_modules/
+dist/
+build/
+.idea/
+.vscode/
+*.log
+*.class
+.env
+.env.*
+!.env.example
+_doc_extract.txt
+.superpowers-server.*
