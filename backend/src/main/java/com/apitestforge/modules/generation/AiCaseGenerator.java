@@ -6,8 +6,11 @@ import com.apitestforge.modules.endpoint.ApiEndpoint;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
@@ -15,6 +18,7 @@ import java.util.Map;
 
 @Component
 public class AiCaseGenerator implements CaseGenerator {
+    private static final Logger log = LoggerFactory.getLogger(AiCaseGenerator.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TypeReference<List<CaseDraft>> DRAFT_LIST_TYPE = new TypeReference<>() {
     };
@@ -31,19 +35,31 @@ public class AiCaseGenerator implements CaseGenerator {
     public List<CaseDraft> generate(ApiEndpoint endpoint) {
         AiConfig config = aiConfigService.getConfig();
         if (!Boolean.TRUE.equals(config.getEnabled())) {
+            log.info("AI case generation skipped: AI config disabled, endpointId={}", endpoint.getId());
             return List.of();
         }
         try {
             aiConfigService.validateEnabledConfig(config);
+            String url = chatCompletionsUrl(config.getBaseUrl());
+            log.info("AI case generation request started: endpointId={}, method={}, path={}, provider={}, model={}, url={}",
+                    endpoint.getId(), endpoint.getMethod(), endpoint.getPath(), config.getProvider(), config.getModel(), url);
             String response = restClient.post()
-                    .uri(chatCompletionsUrl(config.getBaseUrl()))
+                    .uri(url)
                     .contentType(MediaType.APPLICATION_JSON)
                     .headers(headers -> headers.setBearerAuth(config.getApiKey()))
                     .body(buildOpenAiRequest(config, endpoint))
                     .retrieve()
                     .body(String.class);
-            return parseDrafts(response);
+            List<CaseDraft> drafts = parseDrafts(response);
+            log.info("AI case generation response parsed: endpointId={}, draftCount={}, responseChars={}",
+                    endpoint.getId(), drafts.size(), response == null ? 0 : response.length());
+            return drafts;
+        } catch (RestClientResponseException ex) {
+            log.warn("AI case generation provider error: endpointId={}, status={}, body={}",
+                    endpoint.getId(), ex.getStatusCode(), abbreviate(ex.getResponseBodyAsString(), 1000), ex);
+            return List.of();
         } catch (Exception ex) {
+            log.warn("AI case generation failed: endpointId={}, message={}", endpoint.getId(), ex.getMessage(), ex);
             return List.of();
         }
     }
@@ -63,12 +79,18 @@ public class AiCaseGenerator implements CaseGenerator {
                 }
             }
             if (!drafts.isArray()) {
+                log.warn("AI case generation parse failed: drafts field is not an array");
                 return List.of();
             }
-            return MAPPER.convertValue(drafts, DRAFT_LIST_TYPE).stream()
+            List<CaseDraft> parsed = MAPPER.convertValue(drafts, DRAFT_LIST_TYPE).stream()
                     .filter(this::validDraft)
                     .toList();
+            if (parsed.isEmpty()) {
+                log.warn("AI case generation parse produced no valid drafts");
+            }
+            return parsed;
         } catch (Exception ex) {
+            log.warn("AI case generation parse exception: {}", ex.getMessage(), ex);
             return List.of();
         }
     }
@@ -120,5 +142,15 @@ public class AiCaseGenerator implements CaseGenerator {
             trimmed = trimmed.replaceFirst("\\s*```$", "");
         }
         return trimmed.trim();
+    }
+
+    private String abbreviate(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        if (value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength) + "...";
     }
 }

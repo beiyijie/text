@@ -19,7 +19,7 @@ export interface CaseGenerationResponse {
 }
 
 export function generateCases(apiId: number): Promise<CaseGenerationResponse> {
-  return http.post(`/endpoints/${apiId}/case-generations`);
+  return http.post(`/endpoints/${apiId}/case-generations`, undefined, { timeout: 120000 });
 }
 
 export function saveGeneratedCases(apiId: number, drafts: CaseDraft[]): Promise<TestCase[]> {

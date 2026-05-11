@@ -29,3 +29,12 @@ apitestforge:
     enabled: false
     endpoint: ""
     api-key: ""
+
+logging:
+  file:
+    name: logs/apitestforge-backend.log
+  level:
+    root: INFO
+    com.apitestforge: DEBUG
+    org.springframework.web: INFO
+    com.baomidou.mybatisplus: INFO
