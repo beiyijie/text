@@ -15,6 +15,9 @@ import {
   message,
 } from 'antd';
 import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { executeCase, executeEndpoint, type ExecutionResult } from '../../../api/execution';
+import { listEnvironments } from '../../../api/environments';
 import {
   copyCase,
   createCase,
@@ -29,12 +32,20 @@ import CaseGenerationModal from './CaseGenerationModal';
 
 export default function EndpointCasesTab({ apiId }: { apiId: number }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const projectId = Number(useParams().projectId);
   const [form] = Form.useForm<TestCasePayload>();
   const [editing, setEditing] = useState<TestCase | null>(null);
   const [open, setOpen] = useState(false);
+  const [envId, setEnvId] = useState<number>();
   const queryKey = ['cases', apiId];
 
   const { data = [], isLoading } = useQuery({ queryKey, queryFn: () => listCases(apiId), enabled: Number.isFinite(apiId) });
+  const { data: environments = [] } = useQuery({
+    queryKey: ['environments', projectId],
+    queryFn: () => listEnvironments(projectId),
+    enabled: Number.isFinite(projectId),
+  });
 
   const saveMutation = useMutation({
     mutationFn: (values: TestCasePayload) => (editing ? updateCase(editing.id, values) : createCase(apiId, values)),
@@ -68,6 +79,31 @@ export default function EndpointCasesTab({ apiId }: { apiId: number }) {
     },
   });
 
+  function showExecutionResult(result: ExecutionResult) {
+    message.success(`执行完成：${result.passed}/${result.total} 通过`);
+    navigate(`/projects/${projectId}/runs`, { state: { runId: result.runId } });
+  }
+
+  const executeCaseMutation = useMutation({
+    mutationFn: (caseId: number) => {
+      if (!envId) {
+        throw new Error('请先选择运行环境');
+      }
+      return executeCase(caseId, envId);
+    },
+    onSuccess: showExecutionResult,
+  });
+
+  const executeEndpointMutation = useMutation({
+    mutationFn: () => {
+      if (!envId) {
+        throw new Error('请先选择运行环境');
+      }
+      return executeEndpoint(apiId, envId);
+    },
+    onSuccess: showExecutionResult,
+  });
+
   function startCreate() {
     setEditing(null);
     form.setFieldsValue({
@@ -94,6 +130,16 @@ export default function EndpointCasesTab({ apiId }: { apiId: number }) {
       <div className="page-heading">
         <span />
         <Space>
+          <Select
+            placeholder="选择运行环境"
+            value={envId}
+            style={{ width: 180 }}
+            onChange={setEnvId}
+            options={environments.map((env) => ({ label: env.name, value: env.id }))}
+          />
+          <Button loading={executeEndpointMutation.isPending} onClick={() => executeEndpointMutation.mutate()}>
+            执行接口
+          </Button>
           <CaseGenerationModal apiId={apiId} />
           <Button type="primary" icon={<PlusOutlined />} onClick={startCreate}>
             新增用例
@@ -121,6 +167,9 @@ export default function EndpointCasesTab({ apiId }: { apiId: number }) {
             width: 240,
             render: (_, record) => (
               <Space>
+                <Button type="link" loading={executeCaseMutation.isPending} onClick={() => executeCaseMutation.mutate(record.id)}>
+                  执行
+                </Button>
                 <Button type="link" onClick={() => startEdit(record)}>
                   编辑
                 </Button>
