@@ -1,8 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Input, Select, Space, Table, Tree, Typography } from 'antd';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Button, Card, Input, Select, Space, Table, Tree, Typography, message } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { listEnvironments } from '../../api/environments';
 import { listEndpoints, listModules } from '../../api/endpoints';
+import { executeModule, executeProject } from '../../api/execution';
 import MethodTag from '../../components/MethodTag';
 
 export default function EndpointListPage() {
@@ -11,18 +13,68 @@ export default function EndpointListPage() {
   const [moduleId, setModuleId] = useState<number | undefined>();
   const [method, setMethod] = useState<string | undefined>();
   const [keyword, setKeyword] = useState('');
+  const [envId, setEnvId] = useState<number>();
 
   const { data: modules = [] } = useQuery({ queryKey: ['modules', projectId], queryFn: () => listModules(projectId) });
+  const { data: environments = [] } = useQuery({ queryKey: ['environments', projectId], queryFn: () => listEnvironments(projectId) });
   const { data: endpoints = [], isLoading } = useQuery({
     queryKey: ['endpoints', projectId, moduleId, method, keyword],
     queryFn: () => listEndpoints(projectId, { moduleId, method, keyword }),
   });
 
+  const executeModuleMutation = useMutation({
+    mutationFn: () => {
+      if (!moduleId) {
+        throw new Error('请先选择模块');
+      }
+      if (!envId) {
+        throw new Error('请先选择运行环境');
+      }
+      return executeModule(moduleId, envId);
+    },
+    onSuccess: (result) => {
+      message.success(`模块执行完成：${result.passed}/${result.total} 通过`);
+      navigate(`/projects/${projectId}/runs/${result.runId}`);
+    },
+    onError: (error) => message.error(error.message),
+  });
+
+  const executeProjectMutation = useMutation({
+    mutationFn: () => {
+      if (!envId) {
+        throw new Error('请先选择运行环境');
+      }
+      return executeProject(projectId, envId);
+    },
+    onSuccess: (result) => {
+      message.success(`项目执行完成：${result.passed}/${result.total} 通过`);
+      navigate(`/projects/${projectId}/runs/${result.runId}`);
+    },
+    onError: (error) => message.error(error.message),
+  });
+
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      <div>
-        <Typography.Title level={3}>接口列表</Typography.Title>
-        <Typography.Text type="secondary">按模块、请求方法和关键字筛选接口。</Typography.Text>
+      <div className="page-heading">
+        <div>
+          <Typography.Title level={3}>接口列表</Typography.Title>
+          <Typography.Text type="secondary">按模块、请求方法和关键字筛选接口。</Typography.Text>
+        </div>
+        <Space>
+          <Select
+            placeholder="选择运行环境"
+            value={envId}
+            style={{ width: 180 }}
+            onChange={setEnvId}
+            options={environments.map((env) => ({ label: env.name, value: env.id }))}
+          />
+          <Button disabled={!moduleId} loading={executeModuleMutation.isPending} onClick={() => executeModuleMutation.mutate()}>
+            执行模块
+          </Button>
+          <Button type="primary" loading={executeProjectMutation.isPending} onClick={() => executeProjectMutation.mutate()}>
+            执行项目
+          </Button>
+        </Space>
       </div>
       <div className="endpoint-layout">
         <Card title="模块" className="endpoint-module-panel">

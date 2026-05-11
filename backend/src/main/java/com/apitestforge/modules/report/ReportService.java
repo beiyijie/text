@@ -2,13 +2,17 @@ package com.apitestforge.modules.report;
 
 import com.apitestforge.common.BusinessException;
 import com.apitestforge.common.JsonUtils;
+import com.apitestforge.modules.auth.SecurityUtils;
 import com.apitestforge.modules.execution.TestResult;
 import com.apitestforge.modules.execution.TestResultMapper;
 import com.apitestforge.modules.execution.TestRun;
 import com.apitestforge.modules.execution.TestRunMapper;
+import com.apitestforge.modules.endpoint.ApiEndpoint;
 import com.apitestforge.modules.endpoint.ApiEndpointMapper;
+import com.apitestforge.modules.project.Project;
 import com.apitestforge.modules.project.ProjectMapper;
 import com.apitestforge.modules.project.ProjectService;
+import com.apitestforge.modules.testcase.TestCase;
 import com.apitestforge.modules.testcase.TestCaseMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -58,10 +62,22 @@ public class ReportService {
     }
 
     public DashboardStatsResponse getDashboardStats() {
-        long projectCount = projectMapper.selectCount(new LambdaQueryWrapper<>());
-        long endpointCount = endpointMapper.selectCount(new LambdaQueryWrapper<>());
-        long caseCount = testCaseMapper.selectCount(new LambdaQueryWrapper<>());
+        Long userId = SecurityUtils.currentUserId();
+        List<Project> projects = projectMapper.selectList(new LambdaQueryWrapper<Project>()
+                .eq(Project::getOwnerId, userId));
+        List<Long> projectIds = projects.stream().map(Project::getId).toList();
+        long projectCount = projects.size();
+        if (projectIds.isEmpty()) {
+            return new DashboardStatsResponse(0, 0, 0, BigDecimal.ZERO, List.of());
+        }
+        List<ApiEndpoint> endpoints = endpointMapper.selectList(new LambdaQueryWrapper<ApiEndpoint>()
+                .in(ApiEndpoint::getProjectId, projectIds));
+        List<Long> endpointIds = endpoints.stream().map(ApiEndpoint::getId).toList();
+        long endpointCount = endpoints.size();
+        long caseCount = endpointIds.isEmpty() ? 0 : testCaseMapper.selectCount(new LambdaQueryWrapper<TestCase>()
+                .in(TestCase::getApiId, endpointIds));
         List<TestRun> allRuns = testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .in(TestRun::getProjectId, projectIds)
                 .orderByDesc(TestRun::getId).last("LIMIT 100"));
         BigDecimal passRate = BigDecimal.ZERO;
         if (!allRuns.isEmpty()) {
@@ -72,12 +88,18 @@ public class ReportService {
             }
         }
         List<TestRun> recentRuns = testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .in(TestRun::getProjectId, projectIds)
                 .orderByDesc(TestRun::getId).last("LIMIT 10"));
         return new DashboardStatsResponse(projectCount, endpointCount, caseCount, passRate,
                 recentRuns.stream().map(DashboardStatsResponse.RecentRun::from).toList());
     }
 
     public List<RunSummaryResponse> listEndpointRuns(Long apiId) {
+        ApiEndpoint endpoint = endpointMapper.selectById(apiId);
+        if (endpoint == null) {
+            throw new BusinessException(404, "Endpoint not found");
+        }
+        projectService.requireOwnedProject(endpoint.getProjectId());
         return testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
                 .eq(TestRun::getRunType, "ENDPOINT").eq(TestRun::getTargetId, apiId)
                 .orderByDesc(TestRun::getId))

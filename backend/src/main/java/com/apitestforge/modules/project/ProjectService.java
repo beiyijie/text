@@ -2,17 +2,31 @@ package com.apitestforge.modules.project;
 
 import com.apitestforge.common.BusinessException;
 import com.apitestforge.modules.auth.SecurityUtils;
+import com.apitestforge.modules.endpoint.ApiEndpoint;
+import com.apitestforge.modules.endpoint.ApiEndpointMapper;
+import com.apitestforge.modules.execution.TestRun;
+import com.apitestforge.modules.execution.TestRunMapper;
+import com.apitestforge.modules.testcase.TestCase;
+import com.apitestforge.modules.testcase.TestCaseMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 @Service
 public class ProjectService {
     private final ProjectMapper projectMapper;
+    private final ApiEndpointMapper endpointMapper;
+    private final TestCaseMapper testCaseMapper;
+    private final TestRunMapper testRunMapper;
 
-    public ProjectService(ProjectMapper projectMapper) {
+    public ProjectService(ProjectMapper projectMapper, ApiEndpointMapper endpointMapper, TestCaseMapper testCaseMapper, TestRunMapper testRunMapper) {
         this.projectMapper = projectMapper;
+        this.endpointMapper = endpointMapper;
+        this.testCaseMapper = testCaseMapper;
+        this.testRunMapper = testRunMapper;
     }
 
     public List<ProjectResponse> listMine() {
@@ -55,7 +69,25 @@ public class ProjectService {
 
     public ProjectOverviewResponse overview(Long projectId) {
         requireOwnedProject(projectId);
-        return new ProjectOverviewResponse(projectId, 0, 0, "0%");
+        Long interfaceCount = endpointMapper.selectCount(new LambdaQueryWrapper<ApiEndpoint>()
+                .eq(ApiEndpoint::getProjectId, projectId));
+        List<Long> endpointIds = endpointMapper.selectList(new LambdaQueryWrapper<ApiEndpoint>()
+                        .eq(ApiEndpoint::getProjectId, projectId))
+                .stream()
+                .map(ApiEndpoint::getId)
+                .toList();
+        Long caseCount = endpointIds.isEmpty() ? 0L : testCaseMapper.selectCount(new LambdaQueryWrapper<TestCase>()
+                .in(TestCase::getApiId, endpointIds));
+        List<TestRun> runs = testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .eq(TestRun::getProjectId, projectId)
+                .orderByDesc(TestRun::getId)
+                .last("LIMIT 20"));
+        int total = runs.stream().mapToInt(run -> run.getTotal() == null ? 0 : run.getTotal()).sum();
+        int passed = runs.stream().mapToInt(run -> run.getPassed() == null ? 0 : run.getPassed()).sum();
+        String passRate = total == 0
+                ? "0%"
+                : BigDecimal.valueOf(passed * 100.0 / total).setScale(2, RoundingMode.HALF_UP) + "%";
+        return new ProjectOverviewResponse(projectId, interfaceCount.intValue(), caseCount.intValue(), passRate);
     }
 
     public Project requireOwnedProject(Long projectId) {
