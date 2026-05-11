@@ -1,13 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
-import { Card, Descriptions, Space, Tabs, Typography } from 'antd';
+import { Card, Descriptions, Space, Table, Tabs, Tag, Typography } from 'antd';
 import { useParams } from 'react-router-dom';
 import { getEndpoint } from '../../api/endpoints';
+import { listEndpointRuns } from '../../api/reports';
 import MethodTag from '../../components/MethodTag';
 import EndpointCasesTab from './components/EndpointCasesTab';
 
 export default function EndpointDetailPage() {
   const apiId = Number(useParams().apiId);
   const { data } = useQuery({ queryKey: ['endpoint', apiId], queryFn: () => getEndpoint(apiId) });
+  const { data: runs, isLoading: runsLoading } = useQuery({
+    queryKey: ['endpointRuns', apiId],
+    queryFn: () => listEndpointRuns(apiId),
+  });
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
@@ -47,7 +52,36 @@ export default function EndpointDetailPage() {
               ),
             },
             { key: 'cases', label: '测试用例', children: data ? <EndpointCasesTab apiId={data.id} /> : null },
-            { key: 'records', label: '执行记录', children: <Typography.Text type="secondary">执行记录将在执行模块实现。</Typography.Text> },
+            {
+              key: 'records',
+              label: '执行记录',
+              children: (
+                <Table
+                  rowKey="id"
+                  dataSource={runs ?? []}
+                  loading={runsLoading}
+                  pagination={{ pageSize: 10 }}
+                  columns={[
+                    { title: '批次ID', dataIndex: 'id' },
+                    {
+                      title: '状态',
+                      dataIndex: 'status',
+                      render: (s: string) => <Tag color={s === 'FINISHED' ? 'green' : 'blue'}>{s}</Tag>,
+                    },
+                    {
+                      title: '结果',
+                      render: (_: unknown, r: { passed: number; total: number }) => `${r.passed}/${r.total}`,
+                    },
+                    {
+                      title: '通过率',
+                      dataIndex: 'passRate',
+                      render: (v: number) => `${v}%`,
+                    },
+                    { title: '开始时间', dataIndex: 'startedAt' },
+                  ]}
+                />
+              ),
+            },
           ]}
         />
       </Card>

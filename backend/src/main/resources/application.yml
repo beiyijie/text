@@ -5,9 +5,9 @@ spring:
   application:
     name: apitestforge
   datasource:
-    url: jdbc:mysql://localhost:3306/apitestforge?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-    username: root
-    password: root
+    url: ${DB_URL:jdbc:mysql://8.152.220.158:3306/apitestforge?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
   servlet:
     multipart:
@@ -23,9 +23,9 @@ mybatis-plus:
 
 apitestforge:
   jwt:
-    secret: "change-this-local-development-secret-change-this"
+    secret: ${JWT_SECRET:change-this-local-development-secret-change-this}
     ttl-minutes: 1440
   ai:
-    enabled: false
-    endpoint: ""
-    api-key: ""
+    enabled: ${AI_ENABLED:false}
+    endpoint: ${AI_ENDPOINT:}
+    api-key: ${AI_API_KEY:}

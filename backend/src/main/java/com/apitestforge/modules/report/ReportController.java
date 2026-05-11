@@ -17,9 +17,19 @@ public class ReportController {
         this.reportService = reportService;
     }
 
+    @GetMapping("/dashboard/stats")
+    public ApiResponse<DashboardStatsResponse> dashboardStats() {
+        return ApiResponse.ok(reportService.getDashboardStats());
+    }
+
     @GetMapping("/projects/{projectId}/runs")
     public ApiResponse<List<RunSummaryResponse>> listRuns(@PathVariable Long projectId) {
         return ApiResponse.ok(reportService.listRuns(projectId));
+    }
+
+    @GetMapping("/endpoints/{apiId}/runs")
+    public ApiResponse<List<RunSummaryResponse>> listEndpointRuns(@PathVariable Long apiId) {
+        return ApiResponse.ok(reportService.listEndpointRuns(apiId));
     }
 
     @GetMapping("/runs/{runId}")

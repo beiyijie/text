@@ -51,8 +51,24 @@ export interface ProjectReport {
   slowestResults: TestResult[];
 }
 
+export interface DashboardStats {
+  projectCount: number;
+  endpointCount: number;
+  caseCount: number;
+  passRate: number;
+  recentRuns: RunSummary[];
+}
+
+export function getDashboardStats(): Promise<DashboardStats> {
+  return http.get('/dashboard/stats');
+}
+
 export function listRuns(projectId: number): Promise<RunSummary[]> {
   return http.get(`/projects/${projectId}/runs`);
+}
+
+export function listEndpointRuns(apiId: number): Promise<RunSummary[]> {
+  return http.get(`/endpoints/${apiId}/runs`);
 }
 
 export function getRunReport(runId: number): Promise<RunReport> {

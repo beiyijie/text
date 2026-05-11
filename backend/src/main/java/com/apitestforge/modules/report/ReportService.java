@@ -6,7 +6,10 @@ import com.apitestforge.modules.execution.TestResult;
 import com.apitestforge.modules.execution.TestResultMapper;
 import com.apitestforge.modules.execution.TestRun;
 import com.apitestforge.modules.execution.TestRunMapper;
+import com.apitestforge.modules.endpoint.ApiEndpointMapper;
+import com.apitestforge.modules.project.ProjectMapper;
 import com.apitestforge.modules.project.ProjectService;
+import com.apitestforge.modules.testcase.TestCaseMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,11 +33,18 @@ public class ReportService {
     private final TestRunMapper testRunMapper;
     private final TestResultMapper testResultMapper;
     private final ProjectService projectService;
+    private final ProjectMapper projectMapper;
+    private final ApiEndpointMapper endpointMapper;
+    private final TestCaseMapper testCaseMapper;
 
-    public ReportService(TestRunMapper testRunMapper, TestResultMapper testResultMapper, ProjectService projectService) {
+    public ReportService(TestRunMapper testRunMapper, TestResultMapper testResultMapper, ProjectService projectService,
+                         ProjectMapper projectMapper, ApiEndpointMapper endpointMapper, TestCaseMapper testCaseMapper) {
         this.testRunMapper = testRunMapper;
         this.testResultMapper = testResultMapper;
         this.projectService = projectService;
+        this.projectMapper = projectMapper;
+        this.endpointMapper = endpointMapper;
+        this.testCaseMapper = testCaseMapper;
     }
 
     public List<RunSummaryResponse> listRuns(Long projectId) {
@@ -45,6 +55,33 @@ public class ReportService {
                 .stream()
                 .map(RunSummaryResponse::from)
                 .toList();
+    }
+
+    public DashboardStatsResponse getDashboardStats() {
+        long projectCount = projectMapper.selectCount(new LambdaQueryWrapper<>());
+        long endpointCount = endpointMapper.selectCount(new LambdaQueryWrapper<>());
+        long caseCount = testCaseMapper.selectCount(new LambdaQueryWrapper<>());
+        List<TestRun> allRuns = testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .orderByDesc(TestRun::getId).last("LIMIT 100"));
+        BigDecimal passRate = BigDecimal.ZERO;
+        if (!allRuns.isEmpty()) {
+            int totalPassed = allRuns.stream().mapToInt(TestRun::getPassed).sum();
+            int totalCases = allRuns.stream().mapToInt(TestRun::getTotal).sum();
+            if (totalCases > 0) {
+                passRate = BigDecimal.valueOf(totalPassed * 100.0 / totalCases).setScale(2, RoundingMode.HALF_UP);
+            }
+        }
+        List<TestRun> recentRuns = testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .orderByDesc(TestRun::getId).last("LIMIT 10"));
+        return new DashboardStatsResponse(projectCount, endpointCount, caseCount, passRate,
+                recentRuns.stream().map(DashboardStatsResponse.RecentRun::from).toList());
+    }
+
+    public List<RunSummaryResponse> listEndpointRuns(Long apiId) {
+        return testRunMapper.selectList(new LambdaQueryWrapper<TestRun>()
+                .eq(TestRun::getRunType, "ENDPOINT").eq(TestRun::getTargetId, apiId)
+                .orderByDesc(TestRun::getId))
+                .stream().map(RunSummaryResponse::from).toList();
     }
 
     public RunReportResponse getRunReport(Long runId) {

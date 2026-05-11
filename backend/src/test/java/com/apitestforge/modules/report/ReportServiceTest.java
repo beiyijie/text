@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ReportServiceTest {
     @Test
     void aggregatesRunReportTotalsAndFailures() {
-        ReportService reportService = new ReportService(null, null, null);
+        ReportService reportService = new ReportService(null, null, null, null, null, null);
         TestRun run = new TestRun();
         run.setId(10L);
         run.setStatus("FINISHED");

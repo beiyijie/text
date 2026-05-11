@@ -26,4 +26,14 @@ public class ExecutionController {
     public ApiResponse<ExecutionResponse> executeEndpoint(@PathVariable Long apiId, @Valid @RequestBody ExecutionRequest request) {
         return ApiResponse.ok(executionService.executeEndpoint(apiId, request.envId()));
     }
+
+    @PostMapping("/modules/{moduleId}/execute")
+    public ApiResponse<ExecutionResponse> executeModule(@PathVariable Long moduleId, @Valid @RequestBody ExecutionRequest request) {
+        return ApiResponse.ok(executionService.executeModule(moduleId, request.envId()));
+    }
+
+    @PostMapping("/projects/{projectId}/execute")
+    public ApiResponse<ExecutionResponse> executeProject(@PathVariable Long projectId, @Valid @RequestBody ExecutionRequest request) {
+        return ApiResponse.ok(executionService.executeProject(projectId, request.envId()));
+    }
 }

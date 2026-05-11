@@ -4,6 +4,9 @@ import com.apitestforge.common.BusinessException;
 import com.apitestforge.common.JsonUtils;
 import com.apitestforge.modules.auth.SecurityUtils;
 import com.apitestforge.modules.endpoint.ApiEndpoint;
+import com.apitestforge.modules.endpoint.ApiEndpointMapper;
+import com.apitestforge.modules.endpoint.ApiModule;
+import com.apitestforge.modules.endpoint.ApiModuleMapper;
 import com.apitestforge.modules.endpoint.EndpointService;
 import com.apitestforge.modules.environment.Environment;
 import com.apitestforge.modules.environment.EnvironmentMapper;
@@ -28,6 +31,8 @@ public class ExecutionService {
     private final TestCaseService testCaseService;
     private final TestCaseMapper testCaseMapper;
     private final EnvironmentMapper environmentMapper;
+    private final ApiEndpointMapper endpointMapper;
+    private final ApiModuleMapper moduleMapper;
     private final TestRunMapper testRunMapper;
     private final TestResultMapper testResultMapper;
     private final VariableResolver variableResolver;
@@ -35,7 +40,8 @@ public class ExecutionService {
     private final HttpExecutionClient httpExecutionClient;
 
     public ExecutionService(EndpointService endpointService, ProjectService projectService, TestCaseService testCaseService,
-                            TestCaseMapper testCaseMapper, EnvironmentMapper environmentMapper, TestRunMapper testRunMapper,
+                            TestCaseMapper testCaseMapper, EnvironmentMapper environmentMapper, ApiEndpointMapper endpointMapper,
+                            ApiModuleMapper moduleMapper, TestRunMapper testRunMapper,
                             TestResultMapper testResultMapper, VariableResolver variableResolver, AssertionEvaluator assertionEvaluator,
                             HttpExecutionClient httpExecutionClient) {
         this.endpointService = endpointService;
@@ -43,6 +49,8 @@ public class ExecutionService {
         this.testCaseService = testCaseService;
         this.testCaseMapper = testCaseMapper;
         this.environmentMapper = environmentMapper;
+        this.endpointMapper = endpointMapper;
+        this.moduleMapper = moduleMapper;
         this.testRunMapper = testRunMapper;
         this.testResultMapper = testResultMapper;
         this.variableResolver = variableResolver;
@@ -67,6 +75,31 @@ public class ExecutionService {
                 .eq(TestCase::getEnabled, true)
                 .orderByAsc(TestCase::getId));
         return execute("ENDPOINT", apiId, endpoint.getProjectId(), environment, cases);
+    }
+
+    public ExecutionResponse executeModule(Long moduleId, Long envId) {
+        ApiModule module = moduleMapper.selectById(moduleId);
+        if (module == null) throw new BusinessException(404, "Module not found");
+        projectService.requireOwnedProject(module.getProjectId());
+        Environment environment = requireEnvironment(envId, module.getProjectId());
+        List<ApiEndpoint> endpoints = endpointMapper.selectList(new LambdaQueryWrapper<ApiEndpoint>()
+                .eq(ApiEndpoint::getModuleId, moduleId).orderByAsc(ApiEndpoint::getId));
+        List<Long> endpointIds = endpoints.stream().map(ApiEndpoint::getId).toList();
+        List<TestCase> cases = endpointIds.isEmpty() ? List.of() : testCaseMapper.selectList(
+                new LambdaQueryWrapper<TestCase>().in(TestCase::getApiId, endpointIds)
+                        .eq(TestCase::getEnabled, true).orderByAsc(TestCase::getId));
+        return execute("MODULE", moduleId, module.getProjectId(), environment, cases);
+    }
+
+    public ExecutionResponse executeProject(Long projectId, Long envId) {
+        projectService.requireOwnedProject(projectId);
+        Environment environment = requireEnvironment(envId, projectId);
+        List<Long> endpointIds = endpointMapper.selectList(new LambdaQueryWrapper<ApiEndpoint>()
+                .eq(ApiEndpoint::getProjectId, projectId)).stream().map(ApiEndpoint::getId).toList();
+        List<TestCase> cases = endpointIds.isEmpty() ? List.of() : testCaseMapper.selectList(
+                new LambdaQueryWrapper<TestCase>().in(TestCase::getApiId, endpointIds)
+                        .eq(TestCase::getEnabled, true).orderByAsc(TestCase::getId));
+        return execute("PROJECT", projectId, projectId, environment, cases);
     }
 
     private ExecutionResponse execute(String runType, Long targetId, Long projectId, Environment environment, List<TestCase> cases) {

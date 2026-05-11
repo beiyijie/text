@@ -16,3 +16,11 @@ export function executeCase(caseId: number, envId: number): Promise<ExecutionRes
 export function executeEndpoint(apiId: number, envId: number): Promise<ExecutionResult> {
   return http.post(`/endpoints/${apiId}/execute`, { envId });
 }
+
+export function executeModule(moduleId: number, envId: number): Promise<ExecutionResult> {
+  return http.post(`/modules/${moduleId}/execute`, { envId });
+}
+
+export function executeProject(projectId: number, envId: number): Promise<ExecutionResult> {
+  return http.post(`/projects/${projectId}/execute`, { envId });
+}
