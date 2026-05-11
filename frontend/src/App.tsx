@@ -2,7 +2,10 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import DashboardPage from './pages/dashboard/DashboardPage';
+import EnvironmentPage from './pages/environments/EnvironmentPage';
 import LoginPage from './pages/login/LoginPage';
+import ProjectDetailPage from './pages/projects/ProjectDetailPage';
+import ProjectListPage from './pages/projects/ProjectListPage';
 
 export default function App() {
   return (
@@ -12,9 +15,9 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/projects" element={<DashboardPage />} />
-          <Route path="/projects/:projectId" element={<DashboardPage />} />
-          <Route path="/projects/:projectId/environments" element={<DashboardPage />} />
+          <Route path="/projects" element={<ProjectListPage />} />
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="/projects/:projectId/environments" element={<EnvironmentPage />} />
           <Route path="/projects/:projectId/imports" element={<DashboardPage />} />
           <Route path="/projects/:projectId/endpoints" element={<DashboardPage />} />
           <Route path="/projects/:projectId/cases" element={<DashboardPage />} />

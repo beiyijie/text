@@ -87,10 +87,32 @@ body {
   width: 100%;
 }
 
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-heading .ant-typography {
+  margin-bottom: 0;
+}
+
 .stat-value {
   margin-top: 8px;
   font-size: 28px;
   line-height: 1;
   font-weight: 700;
   color: #172033;
+}
+
+.metric-icon {
+  width: 42px;
+  height: 42px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #1677ff;
+  background: #eaf2ff;
+  font-size: 20px;
 }
