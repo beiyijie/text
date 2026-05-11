@@ -116,3 +116,29 @@ body {
   background: #eaf2ff;
   font-size: 20px;
 }
+
+.endpoint-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.endpoint-module-panel {
+  min-height: 360px;
+}
+
+.table-toolbar {
+  width: 100%;
+  margin-bottom: 16px;
+}
+
+.json-block {
+  max-height: 380px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #e8edf5;
+  border-radius: 8px;
+  background: #f8fafc;
+  white-space: pre-wrap;
+}

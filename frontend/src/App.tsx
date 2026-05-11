@@ -3,6 +3,9 @@ import AppLayout from './components/AppLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import DashboardPage from './pages/dashboard/DashboardPage';
 import EnvironmentPage from './pages/environments/EnvironmentPage';
+import EndpointDetailPage from './pages/endpoints/EndpointDetailPage';
+import EndpointListPage from './pages/endpoints/EndpointListPage';
+import ImportPage from './pages/imports/ImportPage';
 import LoginPage from './pages/login/LoginPage';
 import ProjectDetailPage from './pages/projects/ProjectDetailPage';
 import ProjectListPage from './pages/projects/ProjectListPage';
@@ -18,8 +21,9 @@ export default function App() {
           <Route path="/projects" element={<ProjectListPage />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
           <Route path="/projects/:projectId/environments" element={<EnvironmentPage />} />
-          <Route path="/projects/:projectId/imports" element={<DashboardPage />} />
-          <Route path="/projects/:projectId/endpoints" element={<DashboardPage />} />
+          <Route path="/projects/:projectId/imports" element={<ImportPage />} />
+          <Route path="/projects/:projectId/endpoints" element={<EndpointListPage />} />
+          <Route path="/projects/:projectId/endpoints/:apiId" element={<EndpointDetailPage />} />
           <Route path="/projects/:projectId/cases" element={<DashboardPage />} />
           <Route path="/projects/:projectId/runs" element={<DashboardPage />} />
           <Route path="/projects/:projectId/reports" element={<DashboardPage />} />
