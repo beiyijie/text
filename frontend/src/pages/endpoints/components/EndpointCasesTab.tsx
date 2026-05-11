@@ -25,6 +25,7 @@ import {
   type TestCase,
   type TestCasePayload,
 } from '../../../api/testCases';
+import CaseGenerationModal from './CaseGenerationModal';
 
 export default function EndpointCasesTab({ apiId }: { apiId: number }) {
   const queryClient = useQueryClient();
@@ -92,9 +93,12 @@ export default function EndpointCasesTab({ apiId }: { apiId: number }) {
     <Space direction="vertical" size={16} className="page-stack">
       <div className="page-heading">
         <span />
-        <Button type="primary" icon={<PlusOutlined />} onClick={startCreate}>
-          新增用例
-        </Button>
+        <Space>
+          <CaseGenerationModal apiId={apiId} />
+          <Button type="primary" icon={<PlusOutlined />} onClick={startCreate}>
+            新增用例
+          </Button>
+        </Space>
       </div>
       <Table
         rowKey="id"
