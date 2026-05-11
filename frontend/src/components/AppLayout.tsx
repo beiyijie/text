@@ -8,6 +8,7 @@ import {
   FolderOpenOutlined,
   LogoutOutlined,
   PlayCircleOutlined,
+  RobotOutlined,
 } from '@ant-design/icons';
 import { Button, Layout, Menu, Space, Typography } from 'antd';
 import type { MenuProps } from 'antd';
@@ -27,6 +28,7 @@ export default function AppLayout() {
   const items: MenuProps['items'] = [
     { key: '/dashboard', icon: <DashboardOutlined />, label: '仪表盘' },
     { key: '/projects', icon: <FolderOpenOutlined />, label: '项目管理' },
+    { key: '/ai-config', icon: <RobotOutlined />, label: 'AI 配置' },
     {
       key: projectPath(projectId, '/environments'),
       icon: <CloudServerOutlined />,

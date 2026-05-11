@@ -13,6 +13,7 @@ import ProjectListPage from './pages/projects/ProjectListPage';
 import ProjectReportPage from './pages/reports/ProjectReportPage';
 import RunListPage from './pages/runs/RunListPage';
 import RunReportPage from './pages/runs/RunReportPage';
+import AiConfigPage from './pages/settings/AiConfigPage';
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/projects/:projectId/runs" element={<RunListPage />} />
           <Route path="/projects/:projectId/runs/:runId" element={<RunReportPage />} />
           <Route path="/projects/:projectId/reports" element={<ProjectReportPage />} />
+          <Route path="/ai-config" element={<AiConfigPage />} />
         </Route>
       </Route>
     </Routes>

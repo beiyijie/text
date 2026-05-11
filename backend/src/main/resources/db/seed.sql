@@ -26,3 +26,12 @@ ON DUPLICATE KEY UPDATE
   variables_json = VALUES(variables_json),
   timeout_ms = VALUES(timeout_ms),
   env_type = VALUES(env_type);
+
+INSERT INTO ai_config (id, enabled, provider, base_url, api_key, model)
+VALUES (1, 0, 'OPENAI_COMPATIBLE', '', '', '')
+ON DUPLICATE KEY UPDATE
+  enabled = VALUES(enabled),
+  provider = VALUES(provider),
+  base_url = VALUES(base_url),
+  api_key = VALUES(api_key),
+  model = VALUES(model);
