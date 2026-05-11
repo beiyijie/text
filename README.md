@@ -46,4 +46,10 @@ username: admin
 password: admin123
 ```
 
-The backend reads MySQL from `backend/src/main/resources/application.yml`. For a different local database account, update `spring.datasource.username` and `spring.datasource.password`.
+The backend database connection is hardcoded in `backend/src/main/resources/application.yml`:
+
+```text
+host: 8.152.220.158:3306
+database: apitestforge
+username: root
+```
