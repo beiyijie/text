@@ -5,9 +5,9 @@ spring:
   application:
     name: apitestforge
   datasource:
-    url: jdbc:mysql://8.152.220.158:3306/apitestforge?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
-    username: root
-    password: Byj2005*
+    url: jdbc:mysql://localhost:3306/apitestforge?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: CHANGE_ME
+    password: CHANGE_ME
     driver-class-name: com.mysql.cj.jdbc.Driver
   servlet:
     multipart:

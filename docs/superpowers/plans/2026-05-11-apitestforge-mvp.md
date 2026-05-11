@@ -192,8 +192,8 @@ spring:
     name: apitestforge
   datasource:
     url: jdbc:mysql://localhost:3306/apitestforge?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-    username: root
-    password: root
+    username: CHANGE_ME
+    password: CHANGE_ME
     driver-class-name: com.mysql.cj.jdbc.Driver
   servlet:
     multipart:
