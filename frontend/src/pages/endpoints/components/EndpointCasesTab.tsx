@@ -81,7 +81,7 @@ export default function EndpointCasesTab({ apiId }: { apiId: number }) {
 
   function showExecutionResult(result: ExecutionResult) {
     message.success(`执行完成：${result.passed}/${result.total} 通过`);
-    navigate(`/projects/${projectId}/runs`, { state: { runId: result.runId } });
+    navigate(`/projects/${projectId}/runs/${result.runId}`);
   }
 
   const executeCaseMutation = useMutation({

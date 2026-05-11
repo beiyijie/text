@@ -10,6 +10,9 @@ import ImportPage from './pages/imports/ImportPage';
 import LoginPage from './pages/login/LoginPage';
 import ProjectDetailPage from './pages/projects/ProjectDetailPage';
 import ProjectListPage from './pages/projects/ProjectListPage';
+import ProjectReportPage from './pages/reports/ProjectReportPage';
+import RunListPage from './pages/runs/RunListPage';
+import RunReportPage from './pages/runs/RunReportPage';
 
 export default function App() {
   return (
@@ -26,8 +29,9 @@ export default function App() {
           <Route path="/projects/:projectId/endpoints" element={<EndpointListPage />} />
           <Route path="/projects/:projectId/endpoints/:apiId" element={<EndpointDetailPage />} />
           <Route path="/projects/:projectId/cases" element={<CaseListPage />} />
-          <Route path="/projects/:projectId/runs" element={<DashboardPage />} />
-          <Route path="/projects/:projectId/reports" element={<DashboardPage />} />
+          <Route path="/projects/:projectId/runs" element={<RunListPage />} />
+          <Route path="/projects/:projectId/runs/:runId" element={<RunReportPage />} />
+          <Route path="/projects/:projectId/reports" element={<ProjectReportPage />} />
         </Route>
       </Route>
     </Routes>
