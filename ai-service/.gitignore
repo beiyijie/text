@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.env
+*.log
+*.bak
+*_backup.py
+*_new.py
+=0.3.0
