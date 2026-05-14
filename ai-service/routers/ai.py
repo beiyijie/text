@@ -591,8 +591,11 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                     for td in test_data_list:
                         data_id = data_repo.create_test_data(
                             case_id=td.get("case_id"),
-                            data_type="input",
-                            data_json=td.get("input_data", {}),
+                            data_type=td.get("type", "input").lower(),
+                            data_json={
+                                "input_data": td.get("input_data", {}),
+                                "expected_output": td.get("expected_output", {})
+                            },
                             generated_by="ai",
                             ai_task_id=task_id
                         )
