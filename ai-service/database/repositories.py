@@ -62,6 +62,19 @@ class AiTaskRepository:
         })
         self.db.commit()
 
+    def update_output(self, task_id: int, output_json: Dict[str, Any]):
+        """更新任务的 output_json（不改变状态）"""
+        sql = text("""
+            UPDATE ai_agent_task
+            SET output_json = :output_json, updated_at = NOW()
+            WHERE id = :task_id
+        """)
+        self.db.execute(sql, {
+            "task_id": task_id,
+            "output_json": json.dumps(output_json, ensure_ascii=False),
+        })
+        self.db.commit()
+
     def get_task(self, task_id: int) -> Optional[Dict[str, Any]]:
         """获取任务"""
         sql = text("SELECT * FROM ai_agent_task WHERE id = :task_id")

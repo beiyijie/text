@@ -2,8 +2,9 @@
 
 import asyncio
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends
+from sqlalchemy import text
 from sqlalchemy.orm import Session
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import json
 import time
 import logging
@@ -24,6 +25,7 @@ from models.schemas import (
     TestDataGenerationRequest,
     ExecutionAnalysisRequest,
     AiExecutionRequest,
+    SmartTestRequest,
     BatchGenerateCasesRequest,
     BatchExecuteRequest,
     BatchTasksResponse,
@@ -1073,6 +1075,376 @@ def _generate_ai_analysis(
         return {"summary": "AI 分析不可用", "quality_score": 0}
 
 
+def _update_smart_test_progress(
+    task_repo: AiTaskRepository,
+    workflow_task_id: int,
+    steps: list,
+    current_agent: str = "",
+    current_action: str = "",
+    progress_pct: int = 0,
+):
+    """更新智能测试工作流的进度到 output_json"""
+    task_repo.update_output(workflow_task_id, {
+        "steps": steps,
+        "current_agent": current_agent,
+        "current_action": current_action,
+        "progress_pct": progress_pct,
+    })
+
+
+def _step_to_task_type(key: str) -> str:
+    mapping = {
+        "generate_cases": "test_case_generation",
+        "generate_data": "test_data_generation",
+        "execute": "execution",
+        "analyze": "execution_analysis",
+        "report": "smart_test_report",
+    }
+    return mapping.get(key, key)
+
+
+def _step_to_input(key: str, api_id: int, project_id: int, env_id: Optional[int]) -> dict:
+    if key == "generate_cases":
+        return {"api_id": api_id, "project_id": project_id}
+    elif key == "generate_data":
+        return {"api_id": api_id, "project_id": project_id}
+    elif key == "execute":
+        return {"api_id": api_id, "project_id": project_id, "env_id": env_id}
+    elif key == "analyze":
+        return {"api_id": api_id, "project_id": project_id}
+    elif key == "report":
+        return {"api_id": api_id, "project_id": project_id}
+    return {}
+
+
+def _get_step_result(step: dict) -> dict:
+    """获取步骤结果，兼容 DB 存储的 JSON 字符串和已解析的 dict"""
+    r = step.get("result")
+    if isinstance(r, str):
+        try:
+            return json.loads(r)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+    return r if isinstance(r, dict) else {}
+
+
+def _generate_smart_test_report(
+    report_task_id: int,
+    workflow_task_id: int,
+    api_id: int,
+    project_id: int,
+    env_id: Optional[int],
+    pipeline_steps: list,
+):
+    """生成智能测试综合报告 — 汇总所有步骤的结果并用 AI 生成分析"""
+    from database.connection import SessionLocal, get_db_session
+
+    db = SessionLocal()
+    try:
+        task_repo = AiTaskRepository(db)
+        log_repo = AiAgentLogRepository(db)
+
+        task_repo.update_status(report_task_id, "running")
+        log_repo.create_log(report_task_id, "result-analyzer", "开始生成综合测试报告", status="running")
+
+        # 收集各步骤结果
+        step_results = {}
+        for s in pipeline_steps:
+            step_results[s["key"]] = {
+                "status": s.get("status"),
+                "task_id": s.get("task_id"),
+                "message": s.get("message"),
+                "result": s.get("result"),
+            }
+
+        report_data = {
+            "workflow_task_id": workflow_task_id,
+            "api_id": api_id,
+            "project_id": project_id,
+            "env_id": env_id,
+            "steps": step_results,
+        }
+
+        # 如果有执行和分析结果，调用 AI 生成综合分析
+        analysis_text = ""
+        quality_score = 0
+        try:
+            with get_db_session() as _db:
+                _cfg = AiConfigRepository(_db).get_config()
+
+            if _cfg and _cfg.get("api_key"):
+                model = _create_direct_model(
+                    api_key=_cfg["api_key"],
+                    model_name=_cfg.get("model", "claude-sonnet-4-6"),
+                    base_url=_cfg.get("base_url", ""),
+                    provider=_cfg.get("provider", "ANTHROPIC"),
+                )
+                from langchain_core.messages import SystemMessage, HumanMessage
+
+                # 构建报告上下文
+                context_parts = [f"# 智能测试报告\n\n## 项目配置\n- API ID: {api_id}\n- 项目 ID: {project_id}\n- 环境 ID: {env_id or '未指定'}\n"]
+
+                # 用例生成结果
+                cases_step = step_results.get("generate_cases", {})
+                cases_result = _get_step_result(cases_step)
+                if cases_step.get("status") == "completed" and cases_result:
+                    test_cases = cases_result.get("test_cases", [])
+                    context_parts.append(f"\n## 测试用例生成\n- 状态: 完成\n- 生成数量: {len(test_cases)} 个")
+                    if test_cases:
+                        context_parts.append("- 用例列表:")
+                        for tc in test_cases[:10]:
+                            context_parts.append(f"  - {tc.get('name', '未命名')} (优先级: {tc.get('priority', 'N/A')})")
+
+                # 数据生成结果
+                data_step = step_results.get("generate_data", {})
+                data_result = _get_step_result(data_step)
+                if data_step.get("status") == "completed" and data_result:
+                    test_data = data_result.get("test_data", [])
+                    context_parts.append(f"\n## 测试数据生成\n- 状态: 完成\n- 生成数量: {len(test_data)} 条")
+
+                # 执行结果
+                execute_step = step_results.get("execute", {})
+                execute_result = _get_step_result(execute_step)
+                if execute_step.get("status") == "completed" and execute_result:
+                    summary = execute_result.get("summary", {})
+                    context_parts.append(f"\n## 测试执行\n- 状态: 完成\n- 总数: {summary.get('total', 0)}\n- 通过: {summary.get('passed', 0)}\n- 失败: {summary.get('failed', 0)}\n- 通过率: {summary.get('pass_rate', 0)}%")
+                    quality_score = summary.get('pass_rate', 0)
+
+                # 分析结果
+                analyze_step = step_results.get("analyze", {})
+                analyze_result = _get_step_result(analyze_step)
+                if analyze_step.get("status") == "completed" and analyze_result:
+                    analysis = analyze_result.get("analysis", analyze_result)
+                    if isinstance(analysis, dict):
+                        context_parts.append(f"\n## AI 分析\n- 质量评分: {analysis.get('quality_score', 'N/A')}")
+                        if analysis.get("summary"):
+                            context_parts.append(f"- 总结: {analysis['summary']}")
+                    else:
+                        context_parts.append(f"\n## AI 分析\n{analysis}")
+
+                context = "\n".join(context_parts)
+
+                prompt = f"""你是一个测试报告生成专家。请根据以下智能测试结果，生成一份结构化的综合测试报告。
+
+{context}
+
+请以 JSON 格式输出报告，包含以下字段：
+- title: 报告标题
+- summary: 总体概述（2-3句话）
+- test_case_summary: 测试用例统计
+- execution_summary: 执行结果统计（如果有执行）
+- quality_assessment: 质量评估与建议
+- conclusion: 总结
+
+请确保 JSON 的字符串使用双引号。"""
+
+                result = model.invoke([
+                    SystemMessage(content="你是一个专业的测试报告生成专家，输出简洁、数据驱动的报告。请用中文回复。"),
+                    HumanMessage(content=prompt),
+                ])
+                content = result.content if hasattr(result, 'content') else result["messages"][-1].content
+                parsed = _extract_json_from_content(content)
+                if parsed:
+                    analysis_text = parsed
+        except Exception as e:
+            logger.warning(f"AI 报告生成失败: {e}")
+
+        report_output = {
+            "report_type": "smart_test_comprehensive",
+            "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "project_id": project_id,
+            "api_id": api_id,
+            "pipeline_summary": {
+                "total_steps": len(pipeline_steps),
+                "completed": sum(1 for s in pipeline_steps if s["status"] == "completed"),
+                "failed": sum(1 for s in pipeline_steps if s["status"] == "failed"),
+                "skipped": sum(1 for s in pipeline_steps if s["status"] == "skipped"),
+            },
+            "quality_score": quality_score,
+            "ai_analysis": analysis_text,
+        }
+
+        task_repo.update_status(report_task_id, "completed", report_output)
+        log_repo.create_log(report_task_id, "result-analyzer", "综合测试报告生成完成", status="completed")
+        logger.info(f"智能测试报告生成完成: report_task_id={report_task_id}")
+    except Exception as e:
+        logger.error(f"报告生成失败: {e}", exc_info=True)
+        task_repo.update_status(report_task_id, "failed", error_message=str(e))
+    finally:
+        db.close()
+
+
+def execute_smart_test(workflow_task_id: int, api_id: int, project_id: int, env_id: Optional[int]):
+    """智能编排入口 — 自动检测状态、动态编排 pipeline、逐步骤执行"""
+    from database.connection import SessionLocal
+
+    logger.info(f"智能编排开始: workflow_task_id={workflow_task_id}, api_id={api_id}, project_id={project_id}")
+
+    db = SessionLocal()
+    try:
+        task_repo = AiTaskRepository(db)
+        log_repo = AiAgentLogRepository(db)
+
+        task_repo.update_status(workflow_task_id, "running")
+        log_repo.create_log(workflow_task_id, "orchestrator", "🧪 开始智能测试全流程编排", status="running")
+
+        # ── 构建全流程 pipeline ──
+        # 始终执行：生成用例 → 生成测试数据 → (如果有环境)执行测试 + 分析 → 输出报告
+        steps = []
+        steps.append({"name": "生成测试用例", "key": "generate_cases", "status": "pending", "agent": "test-case-designer", "task_id": None, "message": ""})
+        steps.append({"name": "生成测试数据", "key": "generate_data", "status": "pending", "agent": "test-data-generator", "task_id": None, "message": ""})
+        if env_id:
+            steps.append({"name": "执行测试", "key": "execute", "status": "pending", "agent": "executor", "task_id": None, "message": ""})
+            steps.append({"name": "分析结果", "key": "analyze", "status": "pending", "agent": "result-analyzer", "task_id": None, "message": ""})
+        steps.append({"name": "生成测试报告", "key": "report", "status": "pending", "agent": "result-analyzer", "task_id": None, "message": ""})
+
+        _update_smart_test_progress(task_repo, workflow_task_id, steps, "orchestrator", f"编排计划: {len(steps)} 个步骤")
+        log_repo.create_log(workflow_task_id, "orchestrator", f"编排计划: {' → '.join(s['name'] for s in steps)}", status="completed")
+        db.commit()
+    finally:
+        db.close()
+
+    # ── Phase 2: 逐步骤执行 ──
+    for idx, step in enumerate(steps):
+        # 跳过因前置步骤失败而被标记为跳过或已完成的步骤
+        if step.get("status") in ("skipped", "completed"):
+            continue
+
+        sub_task_id = None
+        step["status"] = "running"
+        step_pct = int((idx / len(steps)) * 100)
+
+        db = SessionLocal()
+        try:
+            task_repo = AiTaskRepository(db)
+            log_repo = AiAgentLogRepository(db)
+
+            # 创建子任务
+            sub_task_type = _step_to_task_type(step["key"])
+            input_data = _step_to_input(step["key"], api_id, project_id, env_id)
+            sub_task_id = task_repo.create_task(sub_task_type, input_data, project_id, api_id)
+            step["task_id"] = sub_task_id
+
+            _update_smart_test_progress(task_repo, workflow_task_id, steps, step["agent"], f"⏳ {step['name']} (任务 #{sub_task_id})", step_pct)
+            log_repo.create_log(workflow_task_id, "orchestrator", f"创建工作流步骤: {step['name']} → 子任务 #{sub_task_id}", status="running")
+            db.commit()
+        finally:
+            db.close()
+
+        # 执行子任务（它们各自管理自己的 DB session）
+        logger.info(f"执行步骤 [{step['name']}]: sub_task_id={sub_task_id}")
+        try:
+            if step["key"] == "generate_cases" and sub_task_id:
+                execute_test_case_generation(sub_task_id, api_id, project_id)
+            elif step["key"] == "generate_data" and sub_task_id:
+                # 获取刚生成的用例 ID
+                db2 = SessionLocal()
+                try:
+                    case_repo = TestCaseRepository(db2)
+                    fresh_cases = case_repo.get_cases_by_api(api_id)
+                    case_ids = [c["id"] for c in fresh_cases if c.get("enabled", True)]
+                    logger.info(f"生成测试数据: case_ids={case_ids}")
+                finally:
+                    db2.close()
+
+                if case_ids:
+                    execute_test_data_generation(sub_task_id, case_ids, project_id)
+                else:
+                    step["status"] = "skipped"
+                    step["message"] = "没有可用的测试用例"
+            elif step["key"] == "execute" and sub_task_id and env_id:
+                # 获取用例（包括刚生成的）
+                db2 = SessionLocal()
+                try:
+                    case_repo = TestCaseRepository(db2)
+                    fresh_cases = case_repo.get_cases_by_api(api_id)
+                    enabled_ids = [c["id"] for c in fresh_cases if c.get("enabled", True)]
+                finally:
+                    db2.close()
+
+                if enabled_ids:
+                    from models.schemas import AiExecutionRequest
+                    req = AiExecutionRequest(case_ids=enabled_ids, env_id=env_id, project_id=project_id, api_id=api_id)
+                    execute_test_run(sub_task_id, req)
+                else:
+                    step["status"] = "skipped"
+                    step["message"] = "没有已启用的测试用例"
+            elif step["key"] == "analyze" and sub_task_id:
+                # 找最近一次执行批次
+                db2 = SessionLocal()
+                try:
+                    result_repo = TestResultRepository(db2)
+                    # 查找最近一次 run 记录
+                    sql = text("SELECT id FROM test_run WHERE target_id = :api_id ORDER BY id DESC LIMIT 1")
+                    row = db2.execute(sql, {"api_id": api_id}).fetchone()
+                    last_run_id = dict(row._mapping)["id"] if row else None
+                finally:
+                    db2.close()
+
+                if last_run_id:
+                    execute_execution_analysis(sub_task_id, last_run_id)
+                else:
+                    step["status"] = "skipped"
+                    step["message"] = "没有执行记录可分析"
+            elif step["key"] == "report" and sub_task_id:
+                _generate_smart_test_report(sub_task_id, workflow_task_id, api_id, project_id, env_id, steps)
+        except Exception as e:
+            logger.error(f"步骤 [{step['name']}] 执行失败: {e}", exc_info=True)
+            step["status"] = "failed"
+            step["message"] = str(e)
+
+        # 检查子任务结果
+        db = SessionLocal()
+        try:
+            task_repo = AiTaskRepository(db)
+            sub_task = task_repo.get_task(sub_task_id) if sub_task_id else None
+            if sub_task and sub_task["status"] == "completed":
+                step["status"] = "completed"
+                step["result"] = sub_task.get("output_json")
+                step["message"] = "完成"
+                logger.info(f"步骤 [{step['name']}] 完成")
+            elif step["status"] not in ("failed", "skipped"):
+                step["status"] = "failed"
+                step["message"] = sub_task.get("error_message", "失败") if sub_task else "子任务不存在"
+                logger.warning(f"步骤 [{step['name']}] 失败: {step['message']}")
+
+            _update_smart_test_progress(task_repo, workflow_task_id, steps, step["agent"], f"{'✅' if step['status']=='completed' else '❌'} {step['name']}: {step['message']}", step_pct + int(100 / len(steps)))
+            log_repo.create_log(workflow_task_id, "orchestrator", f"步骤 [{step['name']}] {'✅ 完成' if step['status']=='completed' else '❌ 失败'}", status="completed" if step['status']=='completed' else "failed")
+            db.commit()
+        finally:
+            db.close()
+
+        if step["status"] == "failed":
+            logger.warning(f"步骤 [{step['name']}] 失败")
+            if step["key"] != "report":
+                # 跳过剩余非报告步骤，但报告步骤仍然执行
+                for s in steps[idx+1:]:
+                    if s["key"] != "report":
+                        s["status"] = "skipped"
+                        s["message"] = "前置步骤失败"
+
+    # ── Phase 3: 汇总结果 ──
+    db = SessionLocal()
+    try:
+        task_repo = AiTaskRepository(db)
+        all_ok = all(s["status"] == "completed" for s in steps)
+        final_status = "completed"
+        if all_ok:
+            final_message = "全部步骤完成 ✅"
+        else:
+            completed = sum(1 for s in steps if s["status"] == "completed")
+            final_message = f"{completed}/{len(steps)} 步骤完成"
+
+        _update_smart_test_progress(task_repo, workflow_task_id, steps, "orchestrator", final_message, 100)
+        task_repo.update_status(workflow_task_id, final_status, {
+            "steps": steps,
+            "pipeline_status": "all_completed" if all_ok else "partial",
+        })
+        logger.info(f"智能编排完成: workflow_task_id={workflow_task_id}, status={final_status}")
+    finally:
+        db.close()
+
+
 def _safe_load_json_from_str(raw: Any, default: Any = None) -> Any:
     """Safely parse a JSON string from DB."""
     if raw is None:
@@ -1185,6 +1557,28 @@ async def execute_ai_test(
         status="pending",
         message="AI 测试执行任务已创建"
     )
+
+
+@router.post("/smart-test", response_model=AiTaskResponse)
+async def smart_test(
+    request: SmartTestRequest,
+    db: Session = Depends(get_db)
+):
+    """一键智能测试 — 自动编排完整的测试工作流"""
+    task_repo = AiTaskRepository(db)
+
+    task_id = task_repo.create_task(
+        task_type="smart_test",
+        input_json=request.model_dump(),
+        project_id=request.project_id,
+        api_id=request.api_id
+    )
+
+    asyncio.create_task(
+        _run_task_in_thread(execute_smart_test, task_id, request.api_id, request.project_id, request.env_id)
+    )
+
+    return _to_task_response(task_repo.get_task(task_id))
 
 
 # ── 批量端点 ──────────────────────────────────

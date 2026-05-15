@@ -179,3 +179,32 @@ class ExecuteResponse(BaseModel):
     task_id: int
     status: str
     message: str = "AI 测试执行任务已创建"
+
+
+class SmartTestRequest(BaseModel):
+    """一键智能测试请求"""
+    api_id: int = Field(..., description="API 接口 ID")
+    project_id: int = Field(..., description="项目 ID")
+    env_id: Optional[int] = Field(None, description="环境 ID（可选，不传则跳过执行步骤）")
+
+
+class WorkflowStep(BaseModel):
+    """工作流步骤"""
+    name: str
+    key: str
+    status: str = "pending"
+    agent: str = ""
+    task_id: Optional[int] = None
+    result: Optional[Any] = None
+    message: str = ""
+
+
+class SmartTestProgress(BaseModel):
+    """智能测试进度"""
+    workflow_id: int
+    status: str
+    steps: List[WorkflowStep] = []
+    current_step: Optional[str] = None
+    current_agent: Optional[str] = None
+    current_action: Optional[str] = None
+    progress_pct: int = 0
