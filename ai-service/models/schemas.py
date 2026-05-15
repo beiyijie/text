@@ -10,6 +10,7 @@ class TaskType(str, Enum):
     TEST_CASE_GENERATION = "test_case_generation"
     TEST_DATA_GENERATION = "test_data_generation"
     EXECUTION_ANALYSIS = "execution_analysis"
+    EXECUTION = "execution"
 
 
 class TaskStatus(str, Enum):
@@ -35,6 +36,47 @@ class TestDataGenerationRequest(BaseModel):
 class ExecutionAnalysisRequest(BaseModel):
     """执行分析请求"""
     run_id: int = Field(..., description="执行批次 ID")
+
+
+class AiExecutionRequest(BaseModel):
+    """AI 执行测试请求"""
+    case_ids: List[int] = Field(..., description="要执行的测试用例 ID 列表")
+    env_id: int = Field(..., description="环境 ID")
+    project_id: int = Field(..., description="项目 ID")
+    api_id: Optional[int] = Field(None, description="API 接口 ID（可选，用于关联）")
+
+
+class BatchGenerateCasesRequest(BaseModel):
+    """批量生成测试用例请求"""
+    api_ids: List[int] = Field(..., description="API 接口 ID 列表")
+    project_id: int = Field(..., description="项目 ID")
+
+
+class BatchExecuteRequest(BaseModel):
+    """批量执行测试请求"""
+    api_ids: List[int] = Field(..., description="API 接口 ID 列表")
+    env_id: int = Field(..., description="环境 ID")
+    project_id: int = Field(..., description="项目 ID")
+
+
+class BatchTaskItem(BaseModel):
+    """批量任务中的单个任务项"""
+    task_id: int
+    api_id: int
+    status: str
+
+
+class BatchTasksResponse(BaseModel):
+    """批量任务响应"""
+    tasks: List[BatchTaskItem]
+    message: str = "批量任务已创建"
+
+
+class AiExecutionResponse(BaseModel):
+    """AI 执行测试响应"""
+    task_id: int
+    status: str
+    message: str = "AI 测试执行任务已创建"
 
 
 class ApiEndpointInfo(BaseModel):
@@ -130,3 +172,10 @@ class ReviewDataResult(BaseModel):
     data: Optional[List[Dict[str, Any]]] = None
     reasons: Optional[List[str]] = None
     suggestions: Optional[List[str]] = None
+
+
+class ExecuteResponse(BaseModel):
+    """AI 执行测试响应"""
+    task_id: int
+    status: str
+    message: str = "AI 测试执行任务已创建"

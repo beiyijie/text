@@ -295,11 +295,116 @@ class AiConfigRepository:
         return None
 
 
+class EnvironmentRepository:
+    """环境仓库"""
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_environment(self, env_id: int) -> Optional[Dict[str, Any]]:
+        """获取环境"""
+        sql = text("SELECT * FROM environment WHERE id = :env_id")
+        result = self.db.execute(sql, {"env_id": env_id}).fetchone()
+        if result:
+            return dict(result._mapping)
+        return None
+
+
 class TestResultRepository:
     """测试结果仓库"""
 
     def __init__(self, db: Session):
         self.db = db
+
+    def create_run(
+        self,
+        project_id: int,
+        api_id: int,
+        total: int = 0,
+        env_id: int = 0,
+        trigger_mode: str = "ai_agent"
+    ) -> int:
+        """创建执行批次"""
+        sql = text("""
+            INSERT INTO test_run (project_id, total, passed, failed, pass_rate, status, env_id, run_type, target_id, started_at, created_by)
+            VALUES (:project_id, :total, 0, 0, 0, 'RUNNING', :env_id, :run_type, :target_id, NOW(), :created_by)
+        """)
+        result = self.db.execute(sql, {
+            "project_id": project_id,
+            "total": total,
+            "env_id": env_id,
+            "run_type": trigger_mode,
+            "target_id": api_id or 0,
+            "created_by": 0,
+        })
+        self.db.commit()
+        return result.lastrowid
+
+    def update_run_stats(self, run_id: int, total: int, passed: int, failed: int):
+        """更新执行批次统计"""
+        pass_rate = (passed / total * 100) if total > 0 else 0
+        status = "FINISHED"
+        sql = text("""
+            UPDATE test_run
+            SET total = :total, passed = :passed, failed = :failed,
+                pass_rate = :pass_rate, status = :status
+            WHERE id = :run_id
+        """)
+        self.db.execute(sql, {
+            "run_id": run_id,
+            "total": total,
+            "passed": passed,
+            "failed": failed,
+            "pass_rate": pass_rate,
+            "status": status
+        })
+        self.db.commit()
+
+    def create_execution_result(
+        self,
+        run_id: int,
+        case_id: int,
+        api_id: int = 0,
+        actual_status: int = 0,
+        response_body: Optional[str] = None,
+        assert_result: str = "PASSED",
+        fail_reason: Optional[str] = None,
+        response_time_ms: int = 0,
+        request_headers_json: Optional[str] = None,
+        request_body: Optional[str] = None,
+        request_url: Optional[str] = None,
+        request_method: Optional[str] = None,
+    ) -> int:
+        """创建执行结果"""
+        sql = text("""
+            INSERT INTO test_result (
+                run_id, case_id, api_id, request_url, request_method,
+                request_headers_json, request_body,
+                response_status, response_body, response_time_ms,
+                assert_result, fail_reason, created_at
+            ) VALUES (
+                :run_id, :case_id, :api_id, :request_url, :request_method,
+                :request_headers_json, :request_body,
+                :response_status, :response_body, :response_time_ms,
+                :assert_result, :fail_reason, NOW()
+            )
+        """)
+        result = self.db.execute(sql, {
+            "run_id": run_id,
+            "case_id": case_id,
+            "api_id": api_id,
+            "request_url": request_url,
+            "request_method": request_method,
+            "request_headers_json": request_headers_json,
+            "request_body": request_body,
+            "response_status": actual_status,
+            "response_body": response_body,
+            "response_time_ms": response_time_ms,
+            "assert_result": assert_result,
+            "fail_reason": fail_reason,
+        })
+        self.db.commit()
+        return result.lastrowid
 
     def get_results_by_run(self, run_id: int) -> List[Dict[str, Any]]:
         """获取执行批次的所有结果"""
