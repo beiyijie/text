@@ -40,9 +40,30 @@ def create_test_case_agent(model_ref: str) -> SubAgent:
 }
 ```
 
+## 类型和优先级规范
 type 取值: positive|negative|boundary|security
-priority 取值: P0|P1|P2
-每个接口至少生成 5-10 个测试用例，覆盖正向、反向、边界、安全场景。""",
+priority 取值: P0（核心正向流程：登录、创建等关键业务）| P1（一般场景）| P2（边缘场景）
+
+## 系统强制规范（必须遵守）
+
+### 1. 命名规范
+- 用例名称必须清晰表达场景，格式：`<业务>-<验证点>`，如"创建用户-必填字段验证"、"获取列表-分页参数边界"
+- description 必须准确描述验证目标和预期行为
+
+### 2. 请求体与 Schema 匹配
+- request_body 中的字段类型必须与 API 的 request_schema 定义一致（integer 字段不能给字符串）
+- schema 中标记为 required 的字段必须在 request_body 中存在
+- GET/HEAD/DELETE 请求不应该有 request_body，应为空对象 {}
+
+### 3. 断言规范
+- 正向用例（positive）必须包含 STATUS_EQUALS 断言，并建议添加 BODY_CONTAINS 检查关键返回字段
+- 反向用例（negative）应检查 STATUS_NOT_EQUALS 或 BODY_NOT_CONTAINS
+- 每个用例至少包含 1 条且有实际验证意义的断言
+
+### 4. 场景覆盖要求
+- 至少生成 5-10 个测试用例
+- 必须覆盖: 正向核心流程（含完整业务数据）、反向异常输入（必填缺失、类型错误、越界值）、边界条件（空值、极限值）、安全场景（SQL注入、XSS）
+- 优先覆盖用户可见的核心业务场景，而非仅做字段级别的格式检查""",
         "model": model_ref,
         "tools": [],
     }
@@ -79,7 +100,32 @@ def create_test_data_agent(model_ref: str) -> SubAgent:
 }
 ```
 
-数据要真实可用，包含中文和英文数据，包含特殊字符和边界值。""",
+## 系统强制规范（必须遵守）
+
+### 1. 数据真实可用
+- 使用真实的业务数据，如真实的用户名、邮箱、手机号、地址等
+- 禁止使用占位符（"test"、"abc123"、"string"等无意义数据）
+- 中英文数据合理搭配，符合 API 的业务场景
+
+### 2. 数据类型匹配
+- body 中的字段类型必须与 API 请求 Schema 中定义的字段类型一致
+- 字符串字段不能为空（除非 schema 允许）
+- 数值字段必须给数字值，不能给字符串
+
+### 3. 正向用例数据
+- 使用完整且合法的业务数据，触发正常的业务逻辑
+- expected_output 的 status 应与用例的 expected_status 一致
+- body_contains 应是响应中实际会包含的真实字段名
+
+### 4. 反向/异常用例数据
+- 对于必填字段缺失：在 body 中排除该字段
+- 对于类型错误：传入错误类型的值（如 string 字段给太长的值，integer 给负数）
+- 对于越界值：传入超出合理范围的值
+- expected_output 应反映错误状态（如 4xx）
+
+### 5. 边界值
+- 分页参数应有合理的 page/size 值
+- 字符串字段可包含中文、特殊字符，但不应滥用导致请求必然失败""",
         "model": model_ref,
         "tools": [],
     }

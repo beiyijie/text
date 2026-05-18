@@ -46,7 +46,7 @@ router = APIRouter(prefix="/api/ai", tags=["AI Testing"])
 
 logger = logging.getLogger(__name__)
 
-MAX_REVIEW_RETRIES = 2
+MAX_REVIEW_RETRIES = 4
 
 # ── 并发控制 ──────────────────────────────────
 # 限制同时运行的 AI 任务数（每个任务会占用线程和 AI 模型调用）
@@ -79,7 +79,7 @@ def _format_failure_context(review_result: dict, agent_type: str = "test_case") 
 
 
 def _get_model_and_prompts():
-    """获取模型实例和相关 prompts"""
+    """获取模型实例和相关 prompts（支持生成模型与审核模型分离）"""
     from database.connection import get_db_session
     from agents.testing_agent import create_test_case_agent, create_test_data_agent
 
@@ -89,17 +89,30 @@ def _get_model_and_prompts():
     if not _cfg or not _cfg.get("api_key"):
         raise Exception("AI 配置未设置或 API Key 为空，请先在设置页面配置 AI")
 
-    model = _create_direct_model(
+    # 生成模型（始终使用主配置）
+    gen_model = _create_direct_model(
         api_key=_cfg["api_key"],
         model_name=_cfg.get("model", "claude-sonnet-4-6"),
         base_url=_cfg.get("base_url", ""),
         provider=_cfg.get("provider", "ANTHROPIC"),
     )
 
+    # 审核模型 — 如果配置了 reviewer_model 且与生成模型不同，则创建独立的审核模型
+    review_model_name = _cfg.get("reviewer_model", "") or ""
+    if review_model_name and review_model_name != _cfg.get("model", ""):
+        review_model = _create_direct_model(
+            api_key=_cfg.get("reviewer_api_key") or _cfg["api_key"],
+            model_name=review_model_name,
+            base_url=_cfg.get("reviewer_base_url") or _cfg.get("base_url", ""),
+            provider=_cfg.get("reviewer_provider") or _cfg.get("provider", "ANTHROPIC"),
+        )
+    else:
+        review_model = gen_model
+
     case_sub = create_test_case_agent("")
     data_sub = create_test_data_agent("")
 
-    return model, case_sub["system_prompt"], data_sub["system_prompt"]
+    return gen_model, review_model, case_sub["system_prompt"], data_sub["system_prompt"]
 
 
 def _review_with_retry(model, system_prompt: str, review_content: str, max_retries: int = 0):
@@ -277,8 +290,35 @@ def execute_test_case_generation(task_id: int, api_id: int, project_id: int):
                 status="completed"
             )
 
-            model, case_prompt, _ = _get_model_and_prompts()
+            gen_model, review_model, case_prompt, _ = _get_model_and_prompts()
             review_prompt_template = TEST_CASE_REVIEWER_PROMPT
+
+            # 获取项目上下文，让 Agent 更理解业务背景
+            project_context = ""
+            try:
+                from database.connection import get_db_session as _proj_db
+                with _proj_db() as __db:
+                    _proj = __db.execute(
+                        text("SELECT name, description FROM project WHERE id = :pid"),
+                        {"pid": project_id}
+                    ).fetchone()
+                    if _proj:
+                        _d = dict(_proj._mapping)
+                        project_context = f"- 所属项目: {_d.get('name', '')}"
+                        if _d.get('description'):
+                            project_context += f"（{_d['description']}）"
+            except Exception:
+                pass
+
+            # 获取该 API 已有的测试用例作为参考（最多取5个，帮助 Agent 理解已生成的风格）
+            existing_cases = case_repo.get_cases_by_api(api_id)
+            existing_examples = ""
+            if existing_cases:
+                examples = []
+                for c in existing_cases[:5]:
+                    examples.append(f"- {c.get('name', '')} (类型: {c.get('case_type', '')}, 优先级: {c.get('priority', '')})")
+                if examples:
+                    existing_examples = "\n已有测试用例参考:\n" + "\n".join(examples)
 
             generation_attempt = 0
             last_generated_cases = None
@@ -305,13 +345,15 @@ def execute_test_case_generation(task_id: int, api_id: int, project_id: int):
 - 路径: {endpoint['path']}
 - 描述: {endpoint.get('description', '无')}
 - 请求Schema: {endpoint.get('request_schema_json', '{}')}
-- 响应Schema: {endpoint.get('response_schema_json', '{}')}"""
+- 响应Schema: {endpoint.get('response_schema_json', '{}')}
+{project_context}
+{existing_examples}"""
 
                 if previous_failures:
                     generation_content += f"\n\n{previous_failures}"
 
                 start_time = time.time()
-                result = model.invoke([
+                result = gen_model.invoke([
                     SystemMessage(content=case_prompt),
                     HumanMessage(content=generation_content),
                 ])
@@ -367,7 +409,7 @@ def execute_test_case_generation(task_id: int, api_id: int, project_id: int):
 ```"""
 
                 pass_result, review_content_result = _review_with_retry(
-                    model,
+                    review_model,
                     review_prompt_template,
                     review_content
                 )
@@ -455,7 +497,7 @@ def execute_test_case_generation(task_id: int, api_id: int, project_id: int):
                 log_repo.create_log(
                     task_id=task_id,
                     agent_name="orchestrator",
-                    action="任务失败：3 轮审核都不通过",
+                    action=f"任务失败：{MAX_REVIEW_RETRIES + 1} 轮审核都不通过",
                     output_text=last_error or "未知错误",
                     status="failed"
                 )
@@ -513,12 +555,23 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                 _cfg = AiConfigRepository(_db).get_config()
             if not _cfg or not _cfg.get("api_key"):
                 raise Exception("AI 配置未设置或 API Key 为空，请先在设置页面配置 AI")
-            model = _create_direct_model(
+            gen_model = _create_direct_model(
                 api_key=_cfg["api_key"],
                 model_name=_cfg.get("model", "claude-sonnet-4-6"),
                 base_url=_cfg.get("base_url", ""),
                 provider=_cfg.get("provider", "ANTHROPIC"),
             )
+            # 审核模型（支持独立配置）
+            _review_model_name = _cfg.get("reviewer_model", "") or ""
+            if _review_model_name and _review_model_name != _cfg.get("model", ""):
+                review_model = _create_direct_model(
+                    api_key=_cfg.get("reviewer_api_key") or _cfg["api_key"],
+                    model_name=_review_model_name,
+                    base_url=_cfg.get("reviewer_base_url") or _cfg.get("base_url", ""),
+                    provider=_cfg.get("reviewer_provider") or _cfg.get("provider", "ANTHROPIC"),
+                )
+            else:
+                review_model = gen_model
             from agents.testing_agent import create_test_data_agent
             from agents.reviewer_agent import create_test_data_reviewer_agent
             _gen_sub = create_test_data_agent("")
@@ -569,7 +622,7 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                     status="running"
                 )
 
-                gen_result = model.invoke([SystemMessage(content=gen_system_prompt), gen_message])
+                gen_result = gen_model.invoke([SystemMessage(content=gen_system_prompt), gen_message])
                 duration_ms = int((time.time() - start_time) * 1000)
 
                 log_repo.create_log(
@@ -595,7 +648,7 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                         log_repo.create_log(
                             task_id=task_id,
                             agent_name="orchestrator",
-                            action="测试数据生成失败：3轮审核都不通过",
+                            action=f"测试数据生成失败：{MAX_REVIEW_RETRIES + 1}轮审核都不通过",
                             output_text=content[:500],
                             status="failed"
                         )
@@ -604,7 +657,7 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                 test_data_list = parsed["test_data"]
 
                 # 审核测试数据
-                review_passed, review_content = _review_with_retry(model, rev_prompt, json.dumps(test_data_list, ensure_ascii=False))
+                review_passed, review_content = _review_with_retry(review_model, rev_prompt, json.dumps(test_data_list, ensure_ascii=False))
 
                 if review_passed:
                     # 审核通过，保存测试数据
@@ -666,11 +719,11 @@ def execute_test_data_generation(task_id: int, case_ids: List[int], project_id: 
                     continue
 
             # 3 轮都不通过
-            task_repo.update_status(task_id, "failed", error_message="测试数据生成失败：3轮审核都不通过")
+            task_repo.update_status(task_id, "failed", error_message=f"测试数据生成失败：{MAX_REVIEW_RETRIES + 1}轮审核都不通过")
             log_repo.create_log(
                 task_id=task_id,
                 agent_name="orchestrator",
-                action="测试数据生成失败：3轮审核都不通过",
+                action=f"测试数据生成失败：{MAX_REVIEW_RETRIES + 1}轮审核都不通过",
                 status="failed"
             )
 
