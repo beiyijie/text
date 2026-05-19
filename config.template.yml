@@ -1,0 +1,83 @@
+## ============================================================================
+## ApiTestForge 后端配置模板
+## 使用方式: cp config.template.yml backend/src/main/resources/application.yml
+## 然后根据实际环境修改各配置项
+## ============================================================================
+
+server:
+  ## 服务端口
+  port: 8081
+
+spring:
+  application:
+    name: apitestforge
+
+  ## ── 数据库连接配置 ──────────────────────────────────────────────────────
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:apitestforge}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:change_me}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  ## ── 文件上传配置 ────────────────────────────────────────────────────────
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+## ── MyBatis-Plus 配置 ───────────────────────────────────────────────────
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+    banner: false
+
+## ── 业务配置 ─────────────────────────────────────────────────────────────
+apitestforge:
+
+  ## JWT 认证配置
+  jwt:
+    secret: ${JWT_SECRET:change-this-to-a-random-secret-at-least-256-bits-long}
+    ttl-minutes: ${JWT_TTL_MINUTES:1440}
+
+  ## AI 功能配置（直连模式）
+  ai:
+    enabled: ${AI_ENABLED:false}
+    endpoint: ${AI_ENDPOINT:}
+    api-key: ${AI_API_KEY:}
+
+  ## AI Agent 服务连接配置（Python AI 服务）
+  ai-agent:
+    service-url: ${AI_AGENT_SERVICE_URL:http://localhost:8000}
+
+## ── 日志配置 ─────────────────────────────────────────────────────────────
+logging:
+  file:
+    name: logs/apitestforge-backend.log
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    com.apitestforge: ${LOG_LEVEL_APP:DEBUG}
+    org.springframework.web: INFO
+    com.baomidou.mybatisplus: INFO
+    org.springframework.security: INFO
+
+## ── Knife4j API 文档配置 ────────────────────────────────────────────────
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+knife4j:
+  enable: true
+  setting:
+    language: zh-CN
